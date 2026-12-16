@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Daily Tasks</title>
+  <meta name="theme-color" content="#0f766e">
+  <meta name="description" content="Daily Tasks – your daily routine tracker">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Daily Tasks">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="splash" class="splash" aria-live="polite">
+    <img src="icons/icon-192.png" alt="" width="96" height="96">
+    <div class="splash-title">Daily Tasks</div>
+    <div class="spinner" aria-hidden="true"></div>
+    <div id="splash-msg" class="splash-msg">Loading…</div>
+  </div>
+
+  <div id="app" class="app" hidden>
+    <header class="topbar">
+      <div class="topbar-row">
+        <button class="icon-btn" id="btn-prev" aria-label="Previous day">‹</button>
+        <button class="date-title" id="date-title" aria-label="Pick a date"></button>
+        <button class="icon-btn" id="btn-next" aria-label="Next day">›</button>
+        <input type="date" id="date-picker" class="visually-hidden" tabindex="-1" aria-hidden="true">
+      </div>
+      <div class="topbar-sub">
+        <button id="btn-today" class="chip-btn" hidden>Back to today</button>
+        <button id="sync-status" class="sync" aria-label="Sync status"><span class="dot"></span><span class="label">Synced</span></button>
+      </div>
+    </header>
+
+    <main id="view-today" class="view">
+      <section class="summary card">
+        <div class="ring" id="ring"><svg viewBox="0 0 36 36"><circle class="ring-bg" cx="18" cy="18" r="15.9"/><circle class="ring-fg" id="ring-fg" cx="18" cy="18" r="15.9"/></svg><span id="ring-pct">0%</span></div>
+        <div class="summary-text">
+          <div class="summary-main" id="sum-main">0 of 0 done</div>
+          <div class="summary-sub" id="sum-sub"></div>
+        </div>
+        <div class="day-btns"><button class="pause-btn" id="btn-pause" aria-pressed="false">Pause day</button>
+          <button class="pause-btn" id="btn-skipwork" aria-pressed="false">Skip work</button></div>
+      </section>
+      <div id="paused-banner" class="banner" hidden>This day is paused. It doesn’t count toward your stats or streaks.</div>
+      <ul id="task-list" class="task-list"></ul>
+      <p id="empty-today" class="empty" hidden>No activities scheduled for this day.</p>
+    </main>
+
+    <main id="view-history" class="view" hidden>
+      <section class="stats-grid">
+        <div class="stat card"><div class="stat-num" id="st-streak">0</div><div class="stat-lbl">Current streak</div></div>
+        <div class="stat card"><div class="stat-num" id="st-best">0</div><div class="stat-lbl">Best streak</div></div>
+        <div class="stat card"><div class="stat-num" id="st-7">0%</div><div class="stat-lbl">Last 7 days</div></div>
+        <div class="stat card"><div class="stat-num" id="st-30">0%</div><div class="stat-lbl">Last 30 days</div></div>
+      </section>
+      <section class="card">
+        <h2>Last 12 weeks</h2>
+        <div class="heat-head"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+        <div id="heatmap" class="heatmap"></div>
+        <div class="legend"><span class="sw l0"></span>0%<span class="sw l2"></span>50%<span class="sw l4"></span>100%<span class="sw paused"></span>Paused</div>
+        <p class="hint">Tap a day to open and edit it.</p>
+      </section>
+      <section class="card">
+        <h2>Activities – last 30 days</h2>
+        <ul id="act-stats" class="act-stats"></ul>
+      </section>
+      <section class="card">
+        <h2>Recent days</h2>
+        <ul id="day-list" class="day-list"></ul>
+      </section>
+    </main>
+
+    <main id="view-manage" class="view" hidden>
+      <button class="primary-btn wide" id="btn-add">+ Add activity</button>
+      <section class="card">
+        <h2>Active</h2>
+        <ul id="manage-list" class="manage-list"></ul>
+      </section>
+      <section class="card" id="archived-card">
+        <h2>Archived</h2>
+        <ul id="archived-list" class="manage-list"></ul>
+        <p id="archived-empty" class="hint">No archived activities.</p>
+      </section>
+    </main>
+
+    <main id="view-settings" class="view" hidden>
+      <section class="card">
+        <h2>Connection</h2>
+        <label class="field">Data API URL
+          <input id="set-url" type="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec">
+        </label>
+        <label class="field">App token
+          <input id="set-token" type="password" autocomplete="off" placeholder="Paste the token from setup()">
+        </label>
+        <div class="row-btns">
+          <button class="primary-btn" id="btn-save-conn">Save &amp; connect</button>
+          <button class="ghost-btn" id="btn-show-token" type="button">Show</button>
+        </div>
+        <p id="conn-msg" class="hint"></p>
+      </section>
+      <section class="card">
+        <h2>Weekend days</h2>
+        <p class="hint">Activities set to “weekday” are hidden on these days; “weekend” ones only show on them.</p>
+        <div id="weekend-days" class="weekday-picks"></div>
+      </section>
+      <section class="card">
+        <h2>Sync</h2>
+        <p class="hint" id="sync-info"></p>
+        <div class="row-btns">
+          <button class="primary-btn" id="btn-sync">Sync now</button>
+          <button class="ghost-btn" id="btn-reset-cache">Reload from sheet</button>
+        </div>
+      </section>
+      <p class="hint center">Daily Tasks · v<span id="app-version"></span></p>
+    </main>
+
+    <nav class="tabbar" role="tablist">
+      <button class="tab active" data-view="today" role="tab"><span class="tab-ic">☑</span>Today</button>
+      <button class="tab" data-view="history" role="tab"><span class="tab-ic">▦</span>History</button>
+      <button class="tab" data-view="manage" role="tab"><span class="tab-ic">☰</span>Activities</button>
+      <button class="tab" data-view="settings" role="tab"><span class="tab-ic">⚙</span>Settings</button>
+    </nav>
+  </div>
+
+  <dialog id="dlg-activity" class="sheet">
+    <form id="form-activity" method="dialog">
+      <h2 id="dlg-title">Add activity</h2>
+      <label class="field">Name <input name="name" required maxlength="80"></label>
+      <div class="field-row">
+        <label class="field">Time <input name="time" type="time" required></label>
+        <label class="field">Type
+          <select name="type">
+            <option value="regular">Task (tick off)</option>
+            <option value="prayer">Prayer (tick off)</option>
+            <option value="info">Info (no tick)</option>
+          </select>
+        </label>
+      </div>
+      <label class="field">Details <input name="details" maxlength="120" placeholder="e.g. 30 minutes"></label>
+      <div class="field-row">
+        <label class="field">Group <input name="group" list="group-options" maxlength="30"></label>
+        <label class="field">Days
+          <select name="days">
+            <option value="all">Every day</option>
+            <option value="weekday">Weekdays</option>
+            <option value="weekend">Weekend</option>
+          </select>
+        </label>
+      </div>
+      <datalist id="group-options"></datalist>
+      <div class="dlg-btns">
+        <button type="button" class="danger-btn" id="btn-archive" hidden>Archive</button>
+        <span class="spacer"></span>
+        <button type="button" class="ghost-btn" id="btn-cancel">Cancel</button>
+        <button type="submit" class="primary-btn" id="btn-save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="dlg-confirm" class="sheet small">
+    <form method="dialog">
+      <p id="confirm-text"></p>
+      <div class="dlg-btns">
+        <span class="spacer"></span>
+        <button value="cancel" class="ghost-btn">Cancel</button>
+        <button value="ok" class="primary-btn" id="confirm-ok">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
