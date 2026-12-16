@@ -1,6 +1,6 @@
 /* Daily Tasks service worker: keeps the app shell available offline.
    Data calls to Google (script.google.com) are never cached here — the app keeps its own copy. */
-const CACHE = 'daily-tasks-v1.1.0';
+const CACHE = 'daily-tasks-v1.2.0';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 

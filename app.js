@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.1.0';
+  var APP_VERSION = '1.2.0';
   var LS = { conf: 'dt_conf', state: 'dt_state', outbox: 'dt_outbox', prefs: 'dt_prefs', meta: 'dt_meta' };
   var DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -248,27 +248,63 @@
   }
   function countable(st, d) { var s = dayStats(st, d); return !s.paused && s.total > 0 ? s : null; }
 
+  // Streaks: a day counts when every tick-off item is done; paused days are skipped; today only counts once complete.
+  function streaks(st) {
+    var today = todayIso(), start = firstTrackedDay(st), best = 0, run = 0, cur = 0, d = start, s;
+    while (d <= today) { s = countable(st, d); if (s) { if (s.done === s.total) { run++; best = Math.max(best, run); } else if (d !== today) run = 0; } d = addDays(d, 1); }
+    for (d = today; d >= start; d = addDays(d, -1)) { s = countable(st, d); if (s) { if (s.done === s.total) cur++; else if (d !== today) break; } }
+    return { cur: cur, best: best };
+  }
+
+  // Minutes in an activity's details when it is time based: "30 minutes", "1 hour · 10,000 steps", "1.5 h". Else 0.
+  function durationMins(details) {
+    var m = /^\s*(\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|hr|h|m)\b\s*(?:[·•,;(-]|$)/i.exec(details || '');
+    if (!m) return 0;
+    var n = parseFloat(m[1]); return Math.round(/^h/i.test(m[2]) ? n * 60 : n);
+  }
+  function fmtMins(n) { if (n < 60) return n + ' min'; var h = Math.floor(n / 60), r = n % 60; return h + ' h' + (r ? ' ' + r + ' min' : ''); }
+
+  var dashRange = 1;
+  function renderDash() {
+    var st = view(), today = todayIso(), start = firstTrackedDay(st), k = streaks(st);
+    $('#st-streak').textContent = k.cur; $('#st-best').textContent = k.best;
+    document.querySelectorAll('#dash-range button').forEach(function (b) { b.classList.toggle('on', +b.dataset.range === dashRange); });
+    var groups = {}, order = [];
+    sortActs(st.activities).forEach(function (a) { if (CHECKABLE[a.type] && !groups[a.group]) { groups[a.group] = { due: 0, done: 0, plan: 0, mins: 0 }; order.push(a.group); } });
+    for (var i = 0; i < dashRange; i++) {
+      var d = addDays(today, -i); if (d < start && i > 0) break;
+      if (st.pauses[d]) continue;
+      var log = st.logs[d] || {};
+      st.activities.forEach(function (a) {
+        if (!CHECKABLE[a.type] || !activeOn(a, d) || !groups[a.group]) return;
+        var g = groups[a.group], mins = durationMins(a.details), ok = log[a.id] === 1;
+        if (mins) { g.plan += mins; if (ok) g.mins += mins; } else { g.due++; if (ok) g.done++; }
+      });
+    }
+    var box = $('#group-cards'); box.textContent = '';
+    order.forEach(function (name) {
+      var g = groups[name]; if (!g.due && !g.plan) return;
+      var card = el('section', 'card gcard'); card.style.setProperty('--gc', groupVar(name));
+      card.appendChild(el('h3', '', name));
+      function line(label, value, share) {
+        var l = el('div', 'gline'); l.appendChild(el('span', '', label)); l.appendChild(el('span', 'v', value));
+        var bar = el('div', 'bar'), f = el('i'); f.style.width = Math.round(share * 100) + '%'; bar.appendChild(f); l.appendChild(bar); card.appendChild(l);
+      }
+      if (g.due) line('Done', g.done + ' / ' + g.due, g.done / g.due);
+      if (g.plan) line('Time', fmtMins(g.mins) + ' / ' + fmtMins(g.plan), g.mins / g.plan);
+      box.appendChild(card);
+    });
+    if (!box.children.length) box.appendChild(el('p', 'empty', 'Nothing scheduled in this period.'));
+  }
+
   function renderHistory() {
     var st = view(), today = todayIso(), start = firstTrackedDay(st);
-    // streaks: a day counts when every tick-off item is done; paused days are skipped; today only counts once complete
-    var best = 0, run = 0, d = start;
-    while (d <= today) {
-      var s = countable(st, d);
-      if (s) { if (s.done === s.total) { run++; best = Math.max(best, run); } else if (d !== today) run = 0; }
-      d = addDays(d, 1);
-    }
-    var cur = 0; d = today;
-    while (d >= start) {
-      var s2 = countable(st, d);
-      if (s2) { if (s2.done === s2.total) cur++; else if (d !== today) break; }
-      d = addDays(d, -1);
-    }
     function avg(n) {
       var sum = 0, c = 0;
       for (var i = 0; i < n; i++) { var dd = addDays(today, -i); if (dd < start) break; var s = countable(st, dd); if (s) { sum += s.pct; c++; } }
       return c ? Math.round(sum / c * 100) + '%' : '–';
     }
-    $('#st-streak').textContent = cur; $('#st-best').textContent = best; $('#st-7').textContent = avg(7); $('#st-30').textContent = avg(30);
+    $('#st-7').textContent = avg(7); $('#st-30').textContent = avg(30);
 
     // heatmap: 12 weeks ending this Saturday
     var hm = $('#heatmap'); hm.textContent = '';
@@ -368,15 +404,16 @@
   }
 
   /* ---------------- render: shell ---------------- */
-  var TITLES = { history: 'History', manage: 'Activities', settings: 'Settings' };
+  var TITLES = { dash: 'Dashboard', history: 'History', manage: 'Activities', settings: 'Settings' };
   function render() {
     var isToday = current.view === 'today';
     $('#btn-prev').disabled = !isToday; $('#btn-next').disabled = !isToday;
     $('#date-title').textContent = isToday ? (current.date === todayIso() ? 'Today · ' : '') + prettyDate(current.date) : TITLES[current.view];
     $('#btn-today').hidden = !isToday || current.date === todayIso();
-    ['today', 'history', 'manage', 'settings'].forEach(function (v) { $('#view-' + v).hidden = v !== current.view; });
+    ['today', 'dash', 'history', 'manage', 'settings'].forEach(function (v) { $('#view-' + v).hidden = v !== current.view; });
     document.querySelectorAll('.tab').forEach(function (t) { t.classList.toggle('active', t.dataset.view === current.view); });
     if (current.view === 'today') renderToday();
+    if (current.view === 'dash') renderDash();
     if (current.view === 'history') renderHistory();
     if (current.view === 'manage') renderManage();
     if (current.view === 'settings') renderSettings();
@@ -467,6 +504,7 @@
       sync().then(function () { toast('Synced'); }, function (e) { toast(e.message); });
     };
 
+    $('#dash-range').addEventListener('click', function (e) { var b = e.target.closest('button[data-range]'); if (b) { dashRange = +b.dataset.range; renderDash(); } });
     $('#heatmap').addEventListener('click', function (e) { var c = e.target.closest('.hcell'); if (c && c.dataset.date) go('today', c.dataset.date); });
     $('#day-list').addEventListener('click', function (e) { var b = e.target.closest('button[data-date]'); if (b) go('today', b.dataset.date); });
 

@@ -51,10 +51,20 @@
       <p id="empty-today" class="empty" hidden>No activities scheduled for this day.</p>
     </main>
 
+    <main id="view-dash" class="view" hidden>
+      <section class="stats-grid">
+        <div class="stat card"><div class="stat-num" id="st-streak">0</div><div class="stat-lbl">Current streak (days)</div></div>
+        <div class="stat card"><div class="stat-num" id="st-best">0</div><div class="stat-lbl">Best streak (days)</div></div>
+      </section>
+      <div class="seg" id="dash-range" role="tablist">
+        <button data-range="1" class="on">Today</button><button data-range="7">7 days</button><button data-range="30">30 days</button>
+      </div>
+      <div id="group-cards"></div>
+      <p class="hint center">Tasks with a duration in their details (e.g. “30 minutes”, “1 hour”) count minutes; the rest count done / due. Paused days are left out.</p>
+    </main>
+
     <main id="view-history" class="view" hidden>
       <section class="stats-grid">
-        <div class="stat card"><div class="stat-num" id="st-streak">0</div><div class="stat-lbl">Current streak</div></div>
-        <div class="stat card"><div class="stat-num" id="st-best">0</div><div class="stat-lbl">Best streak</div></div>
         <div class="stat card"><div class="stat-num" id="st-7">0%</div><div class="stat-lbl">Last 7 days</div></div>
         <div class="stat card"><div class="stat-num" id="st-30">0%</div><div class="stat-lbl">Last 30 days</div></div>
       </section>
@@ -121,6 +131,7 @@
 
     <nav class="tabbar" role="tablist">
       <button class="tab active" data-view="today" role="tab"><span class="tab-ic">☑</span>Today</button>
+      <button class="tab" data-view="dash" role="tab"><span class="tab-ic">▣</span>Dashboard</button>
       <button class="tab" data-view="history" role="tab"><span class="tab-ic">▦</span>History</button>
       <button class="tab" data-view="manage" role="tab"><span class="tab-ic">☰</span>Activities</button>
       <button class="tab" data-view="settings" role="tab"><span class="tab-ic">⚙</span>Settings</button>

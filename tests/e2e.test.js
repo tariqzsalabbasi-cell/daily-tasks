@@ -171,6 +171,16 @@ const logRow = (date, id) => sheets.App_Logs.cells.find((r) => display(r[0]) ===
     await page.click('.tab[data-view="manage"]'); await page.click('#archived-list button[data-restore]'); await waitSynced();
     assert.strictEqual(display(row[6]), '');
   });
+  await step('dashboard: streaks and per-group counts and minutes', async () => {
+    await page.click('.tab[data-view="dash"]'); await page.waitForSelector('.gcard');
+    assert.match(await page.textContent('#st-streak'), /^\d+$/);
+    const cards = await page.$$eval('.gcard', (c) => c.map((x) => x.textContent));
+    const rel = cards.find((t) => /^religious/i.test(t)); assert.match(rel, /Done\d+ \/ \d+/);
+    const fam = cards.find((t) => /^family/i.test(t)); assert.match(fam, /Time0 min \/ 30 min/);
+    const well = cards.find((t) => /^wellness/i.test(t)); assert.match(well, /Done\d+ \/ 3/); assert.match(well, /Time\d+ (h|min)/);
+    await page.click('#dash-range [data-range="7"]'); await page.waitForSelector('#dash-range [data-range="7"].on');
+    await page.screenshot({ path: SHOTS + '/09-dashboard.png', fullPage: true });
+  });
   await step('history screen renders stats and opens a day', async () => {
     await page.click('.tab[data-view="history"]'); await page.waitForSelector('.hcell');
     const nCells = await page.$$eval('.hcell', (n) => n.length); assert.ok(nCells % 7 === 0 && nCells <= 84 && nCells >= 7);
