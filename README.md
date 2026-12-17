@@ -25,11 +25,12 @@ Your existing Apps Script app is **not touched**. It keeps working as a backup.
 
 ## Step 1 – Create the Data API (about 5 minutes, on a computer)
 
-1. Go to **script.google.com** and click **New project**. Name it `Daily Tasks API`.
+1. Open the **Daily Tasks** sheet, then **Extensions → Apps Script** (the script lives inside the sheet, so no extra file appears in Drive). Name the project `Daily Tasks Backend`.
+   - Already set up on 17 Dec 2026: the live API is the sheet's own script, deployed as a web app.
 2. Delete what's in `Code.gs`, then paste in the whole of `apps-script/Code.gs`. Save (Ctrl+S).
    - The sheet ID is already filled in (`1YzAK0p2…`).
 3. In the function dropdown at the top, choose **`setup`** and click **Run**.
-   - Google asks for permission. Choose **Review permissions**, then your account. If you see "Google hasn't verified this app", choose **Advanced**, then **Go to Daily Tasks API**, then **Allow**. This is your own script, so this is safe.
+   - Google asks for permission. Choose **Review permissions**, then your account. If you see "Google hasn't verified this app", choose **Advanced**, then **Go to Daily Tasks Backend**, then **Allow**. This is your own script, so this is safe.
 4. Open **Execution log**. Copy the line **`YOUR APP TOKEN …`**. This is your private key, so keep it safe.
 5. Click **Deploy**, then **New deployment**, then the gear icon, then **Web app**:
    - Execute as: **Me**

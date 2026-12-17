@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.2.0';
+  var APP_VERSION = '1.2.1';
   var LS = { conf: 'dt_conf', state: 'dt_state', outbox: 'dt_outbox', prefs: 'dt_prefs', meta: 'dt_meta' };
   var DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -14,6 +14,10 @@
   function lsSet(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { toast('Storage full – could not save locally'); } }
 
   var conf = lsGet(LS.conf, { url: '', token: '' });
+  // v1.2.1: the data API moved into the Daily Tasks sheet's own script. Same token, new address.
+  var OLD_API_ID = 'AKfycbxmVRuNuO5ifDMbHjdnp2gmAX6RAbGwXmncJCl5d6Jcoqxf_LMyEt2Ozlnp7Wx9iPQs';
+  var NEW_API_URL = 'https://script.google.com/macros/s/AKfycbzkv0eNvpIgLD6MaKMd9be1lrc_1M8GBcESoIN3mWmMUjYAe_Xc4xsfTupfV0MB_OWE/exec';
+  if (conf.url && conf.url.indexOf(OLD_API_ID) !== -1) { conf.url = NEW_API_URL; lsSet(LS.conf, conf); }
   var prefs = lsGet(LS.prefs, { weekend: [5, 6] }); // Fri, Sat
   var server = lsGet(LS.state, null);               // last state confirmed by the sheet
   var outbox = lsGet(LS.outbox, []);                // changes not yet written to the sheet

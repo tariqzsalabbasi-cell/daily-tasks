@@ -1,8 +1,8 @@
 /**
  * Daily Tasks – data API for the standalone PWA.
  *
- * This is a SEPARATE Apps Script project (not the one bound to your sheet),
- * so your existing app keeps working untouched as a fallback.
+ * Attached to the Daily Tasks sheet (Extensions › Apps Script), so no
+ * separate script file is needed in Drive.
  * It only returns JSON (ContentService), so Google never shows the
  * "created by a Google Apps Script user" banner.
  *
