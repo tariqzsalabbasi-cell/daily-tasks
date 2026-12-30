@@ -153,12 +153,54 @@ const logRow = (date, id) => sheets.App_Logs.cells.find((r) => display(r[0]) ===
     await page.screenshot({ path: SHOTS + '/04-manage.png', fullPage: true });
     await page.click('.tab[data-view="today"]'); await page.waitForSelector('.task .t-name >> text=Stretch');
   });
-  await step('reorder moves an activity and saves orders', async () => {
+  await step('reorder moves a task past prayers and saves orders; prayers have no arrows', async () => {
     await page.click('.tab[data-view="manage"]');
-    const id = await page.$eval('#manage-list li:nth-child(2) .m-main', (b) => b.dataset.edit);
-    await page.click('#manage-list li:nth-child(2) [aria-label="Move up"]'); await waitSynced();
-    assert.strictEqual(await page.$eval('#manage-list li:nth-child(1) .m-main', (b) => b.dataset.edit), id);
-    const sheetOrder = sheets.App_Activities.cells.find((r) => r[0].v === id)[7].v; assert.strictEqual(sheetOrder, 1);
+    assert.ok(!(await page.$('[data-move="fajr"]'))); assert.ok(!(await page.$('[data-move="witr"]')));
+    const ids = () => page.$$eval('#manage-list .m-main', (n) => n.map((b) => b.dataset.edit).filter((x) => x === 'meal1' || x === 'meal2'));
+    const prayerCell = () => display(sheets.App_Activities.cells.find((r) => r[0].v === 'dhuhr')[2]);
+    const before = prayerCell();
+    await page.click('[data-move="meal2"][data-dir="-1"]'); await waitSynced(); assert.deepStrictEqual(await ids(), ['meal2', 'meal1']);
+    await page.click('[data-move="meal2"][data-dir="1"]'); await waitSynced(); assert.deepStrictEqual(await ids(), ['meal1', 'meal2']);
+    assert.strictEqual(prayerCell(), before, 'sheet prayer time untouched');
+  });
+  await step('prayers show the timetable time and move to their slot', async () => {
+    await page.click('.tab[data-view="today"]');
+    const day = async (d) => { await page.evaluate((d) => { const p = document.querySelector('#date-picker'); p.value = d; p.dispatchEvent(new Event('change')); }, d);
+      return page.$$eval('.task', (n) => n.map((x) => [x.dataset.id, x.querySelector('.t-time').textContent])); };
+    const time = (l, id) => l.find((x) => x[0] === id)[1], pos = (l, id) => l.findIndex((x) => x[0] === id);
+    const jan = await day('2027-01-06'), jun = await day('2027-06-21');
+    assert.deepStrictEqual(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'quran', 'witr'].map((i) => time(jan, i)), ['5:01 AM', '11:47 AM', '2:42 PM', '5:02 PM', '6:32 PM', '6:32 PM', '6:32 PM']);
+    assert.deepStrictEqual(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].map((i) => time(jun, i)), ['3:11 AM', '11:43 AM', '3:06 PM', '6:34 PM', '8:04 PM']);
+    assert.ok(pos(jan, 'maghrib') < pos(jan, 'meal3') && pos(jun, 'maghrib') > pos(jun, 'meal3'), 'maghrib moves around Meal 3');
+    assert.ok(pos(jan, 'isha') < pos(jan, 'zeyad') && pos(jun, 'isha') > pos(jun, 'reading'), 'isha moves');
+    for (const l of [jan, jun]) assert.deepStrictEqual(l.slice(pos(l, 'isha'), pos(l, 'isha') + 3).map((x) => x[0]), ['isha', 'quran', 'witr']);
+    assert.strictEqual(time(await day('2027-12-31'), 'isha'), '6:27 PM'); assert.strictEqual(time(await day('2028-02-29'), 'isha'), '7:10 PM');
+    assert.strictEqual(time(await day('2031-06-21'), 'fajr'), '3:11 AM'); // repeats every year
+    // whole year: sane, in order, no jump over 2 minutes from one day to the next
+    let prev = null; const m = (s) => { const [, h, mi, ap] = /(\d+):(\d+) (AM|PM)/.exec(s); return (h % 12 + (ap === 'PM' ? 12 : 0)) * 60 + +mi; };
+    for (let i = 0; i < 400; i++) { const l = await day(new Date(Date.UTC(2027, 11, 1) + i * 864e5).toISOString().slice(0, 10));
+      const v = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].map((x) => m(time(l, x)));
+      assert.ok(v.every((x, k) => !k || x > v[k - 1])); if (prev) v.forEach((x, k) => assert.ok(Math.abs(x - prev[k]) <= 2, i + ' ' + k + ' ' + prev[k] + '>' + x)); prev = v; }
+    await day('2027-01-06'); await page.screenshot({ path: SHOTS + '/10-prayers-january.png', fullPage: true });
+    await day('2027-06-21'); await page.screenshot({ path: SHOTS + '/11-prayers-june.png', fullPage: true });
+  });
+  await step('Settings switch unlinks Quran and Witr from Isha, survives reload, and links again', async () => {
+    const jan = async () => { await page.click('.tab[data-view="today"]'); await page.evaluate(() => { const p = document.querySelector('#date-picker'); p.value = '2027-01-06'; p.dispatchEvent(new Event('change')); });
+      return Object.fromEntries(await page.$$eval('.task', (n) => n.map((x) => [x.dataset.id, x.querySelector('.t-time').textContent]))); };
+    await page.click('.tab[data-view="settings"]'); assert.ok(await page.isChecked('#link-isha')); await page.click('#link-isha');
+    await page.screenshot({ path: SHOTS + '/12-settings.png', fullPage: true });
+    let t = await jan(); assert.deepStrictEqual([t.isha, t.quran, t.witr], ['6:32 PM', '8:00 PM', '8:00 PM']);
+    await page.reload(); await page.waitForSelector('.task'); t = await jan(); assert.strictEqual(t.quran, '8:00 PM');
+    await page.click('.tab[data-view="settings"]'); assert.ok(!(await page.isChecked('#link-isha'))); await page.click('#link-isha');
+    t = await jan(); assert.strictEqual(t.witr, '6:32 PM');
+  });
+  await step('editing a prayer locks its time and keeps the sheet time', async () => {
+    await page.click('.tab[data-view="manage"]'); await page.click('[data-edit="isha"]');
+    assert.ok(await page.isDisabled('#form-activity [name=time]')); assert.ok(await page.isVisible('#auto-time-note'));
+    await page.screenshot({ path: SHOTS + '/13-edit-prayer.png' });
+    await page.fill('#form-activity [name=details]', 'Prayer 5 of 5'); await page.click('#btn-save'); await waitSynced();
+    const row = sheets.App_Activities.cells.find((r) => r[0].v === 'isha'); assert.strictEqual(display(row[2]), '20:00'); assert.strictEqual(row[3].v, 'prayer'); assert.strictEqual(row[4].v, 'Prayer 5 of 5');
+    await page.click('[data-edit="meal1"]'); assert.ok(!(await page.isDisabled('#form-activity [name=time]'))); assert.ok(!(await page.isVisible('#auto-time-note'))); await page.click('#btn-cancel');
   });
   await step('edit then archive keeps the row and its history', async () => {
     await page.click('#manage-list .m-main >> text=Stretch');

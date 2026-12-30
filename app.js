@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.2.1';
+  var APP_VERSION = '1.3.0';
   var LS = { conf: 'dt_conf', state: 'dt_state', outbox: 'dt_outbox', prefs: 'dt_prefs', meta: 'dt_meta' };
   var DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -103,6 +103,81 @@
   function sortActs(list) {
     return list.slice().sort(function (a, b) { return (a.order - b.order) || (minutes(a.time) - minutes(b.time)) || a.name.localeCompare(b.name); });
   }
+  /* ---------------- prayer times ----------------
+     Published timetable for Manama (al-habib.info, Umm al-Qura criterion), one row every ~5 days:
+     'MM-DD Fajr Dhuhr Asr Maghrib Isha'. Days in between are read off between the two nearest rows.
+     The dates repeat every year. To change timetable, replace the rows. */
+  var PRAYERS = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
+  var PRAYER_TABLE = [
+    '01-01 05:00 11:44 14:39 16:58 18:28', '01-06 05:01 11:47 14:42 17:02 18:32', '01-11 05:02 11:49 14:45 17:05 18:35',
+    '01-16 05:03 11:51 14:49 17:09 18:39', '01-21 05:03 11:52 14:52 17:13 18:43', '01-26 05:02 11:54 14:56 17:17 18:47',
+    '01-31 05:00 11:55 14:59 17:21 18:51', '02-01 05:00 11:55 14:59 17:21 18:51', '02-06 04:58 11:55 15:02 17:25 18:55',
+    '02-11 04:55 11:55 15:05 17:29 18:59', '02-16 04:52 11:55 15:07 17:32 19:02', '02-21 04:49 11:55 15:09 17:35 19:05',
+    '02-26 04:45 11:54 15:11 17:38 19:08', '03-01 04:42 11:54 15:11 17:40 19:10', '03-06 04:37 11:53 15:12 17:43 19:13',
+    '03-11 04:32 11:51 15:13 17:45 19:15', '03-16 04:27 11:50 15:13 17:48 19:18', '03-21 04:21 11:49 15:13 17:50 19:20',
+    '03-26 04:16 11:47 15:13 17:53 19:23', '03-31 04:10 11:46 15:13 17:55 19:25', '04-01 04:09 11:45 15:12 17:56 19:26',
+    '04-06 04:03 11:44 15:12 17:58 19:28', '04-11 03:57 11:42 15:11 18:00 19:30', '04-16 03:51 11:41 15:10 18:03 19:33',
+    '04-21 03:45 11:40 15:09 18:05 19:35', '04-26 03:40 11:39 15:08 18:08 19:38', '05-01 03:35 11:38 15:07 18:11 19:41',
+    '05-06 03:30 11:38 15:06 18:13 19:43', '05-11 03:25 11:38 15:05 18:16 19:46', '05-16 03:21 11:38 15:04 18:19 19:49',
+    '05-21 03:18 11:38 15:04 18:21 19:51', '05-26 03:15 11:38 15:04 18:24 19:54', '05-31 03:13 11:39 15:04 18:26 19:56',
+    '06-01 03:12 11:39 15:04 18:27 19:57', '06-06 03:11 11:40 15:04 18:29 19:59', '06-11 03:10 11:41 15:04 18:31 20:01',
+    '06-16 03:10 11:42 15:05 18:33 20:03', '06-21 03:11 11:43 15:06 18:34 20:04', '06-26 03:12 11:44 15:07 18:35 20:05',
+    '07-01 03:14 11:45 15:09 18:36 20:06', '07-06 03:16 11:46 15:10 18:36 20:06', '07-11 03:19 11:47 15:11 18:35 20:05',
+    '07-16 03:23 11:47 15:12 18:34 20:04', '07-21 03:26 11:48 15:13 18:32 20:02', '07-26 03:30 11:48 15:14 18:30 20:00',
+    '07-31 03:33 11:48 15:15 18:27 19:57', '08-01 03:34 11:48 15:15 18:27 19:57', '08-06 03:38 11:47 15:15 18:23 19:53',
+    '08-11 03:41 11:47 15:15 18:20 19:50', '08-16 03:45 11:46 15:14 18:15 19:45', '08-21 03:48 11:45 15:13 18:11 19:41',
+    '08-26 03:51 11:43 15:12 18:06 19:36', '08-31 03:54 11:42 15:10 18:01 19:31', '09-01 03:55 11:41 15:10 18:00 19:30',
+    '09-06 03:58 11:40 15:08 17:55 19:25', '09-11 04:01 11:38 15:05 17:49 19:19', '09-16 04:03 11:36 15:03 17:44 19:14',
+    '09-21 04:06 11:35 15:00 17:38 19:08', '09-26 04:08 11:33 14:57 17:32 19:02', '10-01 04:10 11:31 14:53 17:27 18:57',
+    '10-06 04:12 11:30 14:50 17:21 18:51', '10-11 04:15 11:28 14:47 17:16 18:46', '10-16 04:17 11:27 14:43 17:11 18:41',
+    '10-21 04:19 11:26 14:40 17:07 18:37', '10-26 04:22 11:25 14:37 17:02 18:32', '10-31 04:25 11:25 14:35 16:59 18:29',
+    '11-01 04:25 11:25 14:34 16:58 18:28', '11-06 04:28 11:25 14:32 16:55 18:25', '11-11 04:31 11:25 14:30 16:52 18:22',
+    '11-16 04:34 11:26 14:28 16:50 18:20', '11-21 04:37 11:27 14:27 16:48 18:18', '11-26 04:40 11:28 14:27 16:47 18:17',
+    '12-01 04:43 11:30 14:27 16:47 18:17', '12-06 04:46 11:32 14:27 16:47 18:17', '12-11 04:49 11:34 14:29 16:48 18:18',
+    '12-16 04:52 11:36 14:30 16:50 18:20', '12-21 04:55 11:39 14:32 16:52 18:22', '12-26 04:57 11:41 14:35 16:54 18:24',
+    '12-31 04:59 11:44 14:38 16:57 18:27'
+  ].map(function (r) {
+    var p = r.split(' ');
+    return { day: yearDay(+p[0].slice(0, 2), +p[0].slice(3)), t: p.slice(1).map(minutes) };
+  });
+  function yearDay(month, day) { // 1..365, same number for a date in every year (29 Feb sits between 28 Feb and 1 Mar)
+    if (month === 2 && day === 29) return 59.5;
+    return Math.round((Date.UTC(2027, month - 1, day) - Date.UTC(2027, 0, 1)) / 864e5) + 1;
+  }
+  var prayerCache = {};
+  function prayerTimes(dateStr) {
+    if (prayerCache[dateStr]) return prayerCache[dateStr];
+    var n = yearDay(+dateStr.slice(5, 7), +dateStr.slice(8, 10)), i = 0, T = PRAYER_TABLE;
+    while (i < T.length - 1 && T[i + 1].day <= n) i++;
+    var a = T[i], b = T[i + 1] || a, f = b === a ? 0 : (n - a.day) / (b.day - a.day), out = {};
+    PRAYERS.forEach(function (p, k) { var m = Math.round(a.t[k] + (b.t[k] - a.t[k]) * f); out[p] = Math.floor(m / 60) + ':' + pad(m % 60); });
+    return (prayerCache[dateStr] = out);
+  }
+  function prayerKey(a) {
+    if (a.type !== 'prayer') return '';
+    var names = [String(a.id).toLowerCase(), String(a.name).toLowerCase().trim()];
+    return PRAYERS.filter(function (p) { return names.indexOf(p) !== -1; })[0] || '';
+  }
+  function followsIsha(a) { return prefs.linkIsha !== false && a.type !== 'prayer' && (/^(quran|witr)$/i.test(a.id) || /^(quran|witr)$/i.test(String(a.name).trim())); }
+  function isAuto(a) { return !!prayerKey(a) || followsIsha(a); }
+  // Time to show for an activity on a date. The sheet's own time is never changed by this.
+  function timeOn(a, dateStr) { var k = prayerKey(a) || (followsIsha(a) ? 'isha' : ''); return k ? prayerTimes(dateStr)[k] : a.time; }
+  // Fixed tasks keep their manual order; prayers (and tasks linked to Isha) go where their time falls that day.
+  function arrange(list, dateStr) {
+    var sorted = sortActs(list), fixed = sorted.filter(function (a) { return !isAuto(a); }), slots = fixed.map(function () { return []; }); slots.push([]);
+    sorted.filter(isAuto).map(function (a, i) { return { a: a, i: i, m: minutes(timeOn(a, dateStr)), f: followsIsha(a) ? 1 : 0 }; })
+      .sort(function (x, y) { return (x.m - y.m) || (x.f - y.f) || (x.i - y.i); })
+      .forEach(function (x) {
+        // the slot with the fewest tasks on the wrong side, so one task left out of time order can't drag a prayer with it
+        var best = 0, cost = fixed.filter(function (t) { return minutes(t.time) < x.m; }).length, c = cost;
+        fixed.forEach(function (t, k) { c += minutes(t.time) < x.m ? -1 : 1; if (c < cost) { cost = c; best = k + 1; } });
+        slots[best].push(x.a);
+      });
+    var out = [];
+    slots.forEach(function (s, k) { out = out.concat(s); if (fixed[k]) out.push(fixed[k]); });
+    return out;
+  }
+
   function dayStats(st, dateStr) {
     var acts = st.activities.filter(function (a) { return CHECKABLE[a.type] && activeOn(a, dateStr); });
     var log = st.logs[dateStr] || {};
@@ -220,17 +295,17 @@
 
     var skip = !!st.skipWork[date];
     var sw = $('#btn-skipwork'); sw.setAttribute('aria-pressed', String(skip)); sw.textContent = skip ? 'Work skipped' : 'Skip work';
-    var acts = sortActs(st.activities.filter(function (a) { return activeOn(a, date) && !(skip && isWork(a)); }));
+    var acts = arrange(st.activities.filter(function (a) { return activeOn(a, date) && !(skip && isWork(a)); }), date);
     var log = st.logs[date] || {};
     var list = $('#task-list'); list.textContent = '';
     var nowMin = new Date().getHours() * 60 + new Date().getMinutes(), nowId = null;
-    if (isToday) acts.forEach(function (a) { if (minutes(a.time) <= nowMin) nowId = a.id; });
+    if (isToday) acts.forEach(function (a) { if (minutes(timeOn(a, date)) <= nowMin) nowId = a.id; });
     acts.forEach(function (a) {
       var checkable = !!CHECKABLE[a.type], done = log[a.id] === 1;
       var li = el('li', 'task ' + (checkable ? 'checkable ' : 'info ') + (a.type === 'prayer' ? 'prayer ' : '') + (done ? 'done ' : '') + (a.id === nowId ? 'now' : ''));
       li.style.setProperty('--gc', groupVar(a.group));
       li.dataset.id = a.id;
-      li.appendChild(el('div', 't-time', time12(a.time)));
+      li.appendChild(el('div', 't-time', time12(timeOn(a, date))));
       var body = el('div', 't-body');
       body.appendChild(el('div', 't-name', a.name));
       if (a.details) body.appendChild(el('div', 't-details', a.details));
@@ -332,7 +407,7 @@
 
     // per-activity rates (last 30 days)
     var ul = $('#act-stats'); ul.textContent = '';
-    var acts = sortActs(st.activities.filter(function (a) { return CHECKABLE[a.type] && !a.archivedFrom; }));
+    var acts = arrange(st.activities.filter(function (a) { return CHECKABLE[a.type] && !a.archivedFrom; }), today);
     acts.forEach(function (a) {
       var due = 0, done = 0;
       for (var k = 0; k < 30; k++) {
@@ -362,18 +437,21 @@
   /* ---------------- render: manage ---------------- */
   function renderManage() {
     var st = view(), today = todayIso();
-    var active = sortActs(st.activities.filter(function (a) { return !a.archivedFrom || a.archivedFrom > today; }));
+    var active = arrange(st.activities.filter(function (a) { return !a.archivedFrom || a.archivedFrom > today; }), today);
+    var movable = active.filter(function (a) { return !isAuto(a); });
     var archived = sortActs(st.activities.filter(function (a) { return a.archivedFrom && a.archivedFrom <= today; }));
     var ul = $('#manage-list'); ul.textContent = '';
-    active.forEach(function (a, i) {
+    active.forEach(function (a) {
+      var auto = isAuto(a), i = movable.indexOf(a);
       var li = el('li'), main = el('button', 'm-main');
       main.dataset.edit = a.id;
       main.appendChild(el('div', 'm-name', a.name));
-      main.appendChild(el('div', 'm-meta', time12(a.time) + ' · ' + a.type + ' · ' + a.group + ' · ' + daysLabel(a.days)));
+      main.appendChild(el('div', 'm-meta', time12(timeOn(a, today)) + (auto ? ' (auto)' : '') + ' · ' + a.type + ' · ' + a.group + ' · ' + daysLabel(a.days)));
       li.appendChild(main);
+      if (auto) { ul.appendChild(li); return; } // placed by time, so nothing to move
       var up = el('button', 'm-move', '↑'), dn = el('button', 'm-move', '↓');
       up.dataset.move = a.id; up.dataset.dir = '-1'; up.disabled = i === 0; up.setAttribute('aria-label', 'Move up');
-      dn.dataset.move = a.id; dn.dataset.dir = '1'; dn.disabled = i === active.length - 1; dn.setAttribute('aria-label', 'Move down');
+      dn.dataset.move = a.id; dn.dataset.dir = '1'; dn.disabled = i === movable.length - 1; dn.setAttribute('aria-label', 'Move down');
       li.appendChild(up); li.appendChild(dn);
       ul.appendChild(li);
     });
@@ -398,6 +476,7 @@
     info.push(outbox.length ? outbox.length + ' change(s) waiting to be saved to the sheet.' : 'All changes are saved to the sheet.');
     if (meta.lastError) info.push('Last problem: ' + meta.lastError);
     $('#sync-info').textContent = info.join(' ');
+    $('#link-isha').checked = prefs.linkIsha !== false;
   }
   function renderWeekend() {
     var box = $('#weekend-days'); box.textContent = '';
@@ -433,6 +512,11 @@
     $('#dlg-title').textContent = act ? 'Edit activity' : 'Add activity';
     f.name.value = act ? act.name : '';
     f.time.value = act && act.time ? (act.time.length === 4 ? '0' + act.time : act.time) : '';
+    var auto = !!act && isAuto(act), shown = auto ? timeOn(act, todayIso()) : '';
+    if (auto) f.time.value = shown.length === 4 ? '0' + shown : shown;
+    f.time.disabled = f.type.disabled = auto;
+    $('#auto-time-note').hidden = !auto;
+    $('#auto-time-note').textContent = auto ? (prayerKey(act) ? 'The time follows the prayer timetable.' : 'The time follows Isha. You can unlink it in Settings.') : '';
     f.type.value = act ? act.type : 'regular';
     f.details.value = act ? act.details : '';
     f.group.value = act ? act.group : 'other';
@@ -457,11 +541,12 @@
     var f = $('#form-activity');
     var name = f.name.value.trim(); if (!name) { f.name.focus(); return; }
     var t = f.time.value; if (!t) { f.time.focus(); return; }
-    var hhmm = String(+t.split(':')[0]) + ':' + t.split(':')[1];
+    var auto = !!editing && isAuto(editing);
+    var hhmm = auto ? editing.time : String(+t.split(':')[0]) + ':' + t.split(':')[1];
     var st = view();
     var maxOrder = st.activities.reduce(function (m, a) { return Math.max(m, a.order || 0); }, 0);
     var a = {
-      id: editing ? editing.id : uuid(), name: name, time: hhmm, type: f.type.value,
+      id: editing ? editing.id : uuid(), name: name, time: hhmm, type: auto ? editing.type : f.type.value,
       details: f.details.value.trim(), group: (f.group.value.trim() || 'other').toLowerCase(), days: f.days.value,
       order: editing ? editing.order : maxOrder + 1
     };
@@ -520,8 +605,10 @@
       if (b.dataset.move) {
         var today = todayIso();
         var list = sortActs(st.activities.filter(function (a) { return !a.archivedFrom || a.archivedFrom > today; }));
-        var i = list.findIndex(function (a) { return a.id === b.dataset.move; }), j = i + (+b.dataset.dir);
-        if (j < 0 || j >= list.length) return;
+        // swap with the next task that has a fixed time; prayers place themselves
+        var dir = +b.dataset.dir, i = list.findIndex(function (a) { return a.id === b.dataset.move; }), j = i + dir;
+        while (list[j] && isAuto(list[j])) j += dir;
+        if (i < 0 || !list[j]) return;
         var tmp = list[i]; list[i] = list[j]; list[j] = tmp;
         // renumber the active list 1..n so orders are unique and stable
         list.forEach(function (a, k) { if (a.order !== k + 1) { var c = clone(a); c.order = k + 1; queue({ type: 'saveActivity', activity: stripAct(c) }); } });
@@ -559,6 +646,10 @@
     $('#weekend-days').addEventListener('change', function () {
       prefs.weekend = Array.prototype.map.call(document.querySelectorAll('#weekend-days input:checked'), function (c) { return +c.value; });
       lsSet(LS.prefs, prefs); toast('Saved');
+    });
+    $('#link-isha').addEventListener('change', function () {
+      prefs.linkIsha = this.checked; lsSet(LS.prefs, prefs);
+      toast(this.checked ? 'Quran and Witr follow Isha' : 'Quran and Witr use their own times');
     });
     $('#btn-sync').onclick = function () { sync().then(function () { toast('Synced'); renderSettings(); }, function (e) { toast(e.message); }); };
     $('#btn-reset-cache').onclick = function () {

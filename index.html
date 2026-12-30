@@ -114,6 +114,11 @@
         <p id="conn-msg" class="hint"></p>
       </section>
       <section class="card">
+        <h2>Prayer times</h2>
+        <label class="switch-row"><span>Link Quran and Witr to Isha</span><input type="checkbox" role="switch" id="link-isha" class="switch"></label>
+        <p class="hint">On: they move with Isha every day. Off: they use the times you set in Activities.</p>
+      </section>
+      <section class="card">
         <h2>Weekend days</h2>
         <p class="hint">Activities set to “weekday” are hidden on these days; “weekend” ones only show on them.</p>
         <div id="weekend-days" class="weekday-picks"></div>
@@ -152,6 +157,7 @@
           </select>
         </label>
       </div>
+      <p id="auto-time-note" class="hint note" hidden></p>
       <label class="field">Details <input name="details" maxlength="120" placeholder="e.g. 30 minutes"></label>
       <div class="field-row">
         <label class="field">Group <input name="group" list="group-options" maxlength="30"></label>

@@ -183,3 +183,12 @@ dialog h2 { text-transform: none; font-size: 18px; color: var(--text); letter-sp
 .gline .v { font-weight: 700; font-variant-numeric: tabular-nums; }
 .gline .bar i { background: var(--gc, var(--accent)); }
 .tab { font-size: 11px; }
+
+/* on/off switch */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.switch { appearance: none; -webkit-appearance: none; flex: none; width: 48px; height: 28px; margin: 0; border-radius: 999px; background: var(--muted); position: relative; transition: background .15s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.switch:checked { background: var(--accent); }
+.switch:checked::after { transform: translateX(20px); }
+.hint.note { margin: -4px 0 12px; }
+.field input:disabled, .field select:disabled { opacity: .6; }
