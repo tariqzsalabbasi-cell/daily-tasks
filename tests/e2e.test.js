@@ -23,7 +23,7 @@ const srv = http.createServer((req, res) => {
 const { env, sheets } = makeEnv(seedFromReal());
 const TOKEN = env.setup();
 const API = 'https://script.google.com/macros/s/TESTDEPLOYMENT/exec';
-let apiOnline = true, apiCalls = 0;
+let apiOnline = true, apiCalls = 0, prayerMode = 'down'; const prayerCalls = [];
 
 let pass = 0;
 async function step(name, fn) { try { await fn(); pass++; console.log('  ✓ ' + name); } catch (e) { console.log('  ✗ ' + name + '\n    ' + (e.stack || e)); process.exitCode = 1; throw e; } }
@@ -41,6 +41,16 @@ const logRow = (date, id) => sheets.App_Logs.cells.find((r) => display(r[0]) ===
     const out = req.method() === 'POST' ? env.doPost({ postData: { contents: req.postData() } }) : env.doGet({ parameter: Object.fromEntries(new URL(req.url()).searchParams) });
     await new Promise((r) => setTimeout(r, 120)); // realistic latency
     route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: out.getContent() });
+  });
+  // Aladhan stand-in: same shape as the real API. Times are recognisable: Isha is 18:DD of the month.
+  await ctx.route('https://api.aladhan.com/**', async (route) => {
+    prayerCalls.push(route.request().url());
+    if (prayerMode === 'down') return route.abort('internetdisconnected');
+    if (prayerMode === 'bad') return route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"data":[]}' });
+    const [, y, m] = /calendar\/(\d+)\/(\d+)\?/.exec(route.request().url()), p2 = (n) => String(n).padStart(2, '0');
+    const data = Array.from({ length: new Date(+y, +m, 0).getDate() }, (_, i) => ({ date: { gregorian: { date: p2(i + 1) + '-' + p2(m) + '-' + y } },
+      timings: { Fajr: '05:01 (+03)', Sunrise: '06:25 (+03)', Dhuhr: '11:41 (+03)', Asr: '14:36 (+03)', Maghrib: '16:56 (+03)', Isha: '18:' + p2(i + 1) + ' (+03)' } }));
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ code: 200, data }) });
   });
   const page = await ctx.newPage();
   const errors = []; page.on('pageerror', (e) => errors.push(e.message));
@@ -163,11 +173,12 @@ const logRow = (date, id) => sheets.App_Logs.cells.find((r) => display(r[0]) ===
     await page.click('[data-move="meal2"][data-dir="1"]'); await waitSynced(); assert.deepStrictEqual(await ids(), ['meal1', 'meal2']);
     assert.strictEqual(prayerCell(), before, 'sheet prayer time untouched');
   });
-  await step('prayers show the timetable time and move to their slot', async () => {
+  await step('without a download: built-in times, marked ~, move to their slot', async () => {
     await page.click('.tab[data-view="today"]');
     const day = async (d) => { await page.evaluate((d) => { const p = document.querySelector('#date-picker'); p.value = d; p.dispatchEvent(new Event('change')); }, d);
-      return page.$$eval('.task', (n) => n.map((x) => [x.dataset.id, x.querySelector('.t-time').textContent])); };
+      return page.$$eval('.task', (n) => n.map((x) => [x.dataset.id, x.querySelector('.t-time').textContent.replace('~', '')])); };
     const time = (l, id) => l.find((x) => x[0] === id)[1], pos = (l, id) => l.findIndex((x) => x[0] === id);
+    await day('2027-01-06'); assert.match(await page.textContent('.task[data-id="isha"] .t-time'), /^~/); assert.ok(!/~/.test(await page.textContent('.task[data-id="meal1"] .t-time')));
     const jan = await day('2027-01-06'), jun = await day('2027-06-21');
     assert.deepStrictEqual(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha', 'quran', 'witr'].map((i) => time(jan, i)), ['5:01 AM', '11:47 AM', '2:42 PM', '5:02 PM', '6:32 PM', '6:32 PM', '6:32 PM']);
     assert.deepStrictEqual(['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'].map((i) => time(jun, i)), ['3:11 AM', '11:43 AM', '3:06 PM', '6:34 PM', '8:04 PM']);
@@ -186,7 +197,7 @@ const logRow = (date, id) => sheets.App_Logs.cells.find((r) => display(r[0]) ===
   });
   await step('Settings switch unlinks Quran and Witr from Isha, survives reload, and links again', async () => {
     const jan = async () => { await page.click('.tab[data-view="today"]'); await page.evaluate(() => { const p = document.querySelector('#date-picker'); p.value = '2027-01-06'; p.dispatchEvent(new Event('change')); });
-      return Object.fromEntries(await page.$$eval('.task', (n) => n.map((x) => [x.dataset.id, x.querySelector('.t-time').textContent]))); };
+      return Object.fromEntries(await page.$$eval('.task', (n) => n.map((x) => [x.dataset.id, x.querySelector('.t-time').textContent.replace('~', '')]))); };
     await page.click('.tab[data-view="settings"]'); assert.ok(await page.isChecked('#link-isha')); await page.click('#link-isha');
     await page.screenshot({ path: SHOTS + '/12-settings.png', fullPage: true });
     let t = await jan(); assert.deepStrictEqual([t.isha, t.quran, t.witr], ['6:32 PM', '8:00 PM', '8:00 PM']);
@@ -201,6 +212,26 @@ const logRow = (date, id) => sheets.App_Logs.cells.find((r) => display(r[0]) ===
     await page.fill('#form-activity [name=details]', 'Prayer 5 of 5'); await page.click('#btn-save'); await waitSynced();
     const row = sheets.App_Activities.cells.find((r) => r[0].v === 'isha'); assert.strictEqual(display(row[2]), '20:00'); assert.strictEqual(row[3].v, 'prayer'); assert.strictEqual(row[4].v, 'Prayer 5 of 5');
     await page.click('[data-edit="meal1"]'); assert.ok(!(await page.isDisabled('#form-activity [name=time]'))); assert.ok(!(await page.isVisible('#auto-time-note'))); await page.click('#btn-cancel');
+  });
+  await step('online: downloads this month and next, replaces ~ times, once a day', async () => {
+    prayerMode = 'bad'; await page.reload(); await page.waitForSelector('.task'); await page.waitForTimeout(500);
+    assert.match(await page.textContent('.task[data-id="isha"] .t-time'), /^~/, 'incomplete reply is ignored');
+    prayerMode = 'up'; prayerCalls.length = 0; await page.reload(); await page.waitForSelector('.task');
+    const dd = today.slice(8);
+    await page.waitForFunction((x) => document.querySelector('.task[data-id="isha"] .t-time').textContent === x, '6:' + dd + ' PM');
+    assert.strictEqual(await page.textContent('.task[data-id="witr"] .t-time'), '6:' + dd + ' PM');
+    await page.waitForTimeout(500); assert.strictEqual(prayerCalls.length, 2);
+    assert.ok(prayerCalls.every((u) => /method=1&school=0&timezonestring=Asia\/Bahrain&tune=0,-1,0,1,0,0,0,-1,0$/.test(u)));
+    await page.reload(); await page.waitForSelector('.task'); await page.waitForTimeout(500); assert.strictEqual(prayerCalls.length, 2, 'not again the same day');
+    await page.evaluate(() => { const p = document.querySelector('#date-picker'); p.value = '2027-08-09'; p.dispatchEvent(new Event('change')); });
+    await page.waitForFunction(() => document.querySelector('.task[data-id="isha"] .t-time').textContent === '6:09 PM'); assert.strictEqual(prayerCalls.length, 3, 'other months on demand');
+    await page.evaluate(() => { const s = JSON.parse(localStorage.dt_prayers); Object.values(s).forEach((m) => { m.on = '2020-01-01'; }); localStorage.dt_prayers = JSON.stringify(s); });
+    prayerMode = 'down'; await page.reload(); await page.waitForSelector('.task'); await page.waitForTimeout(500);
+    assert.strictEqual(prayerCalls.length, 5, 'next day tries again'); assert.strictEqual(await page.textContent('.task[data-id="isha"] .t-time'), '6:' + dd + ' PM', 'saved times still used offline');
+    prayerMode = 'up'; await page.reload(); await page.waitForSelector('.task'); await page.waitForTimeout(500);
+    await page.click('.tab[data-view="settings"]'); assert.match(await page.textContent('#prayer-info'), /last updated \w+, \d+ \w+\.$/);
+    await page.screenshot({ path: SHOTS + '/12-settings.png', fullPage: true }); await page.click('.tab[data-view="today"]');
+    await page.screenshot({ path: SHOTS + '/10-prayers-january.png', fullPage: true }); await page.click('.tab[data-view="manage"]');
   });
   await step('edit then archive keeps the row and its history', async () => {
     await page.click('#manage-list .m-main >> text=Stretch');

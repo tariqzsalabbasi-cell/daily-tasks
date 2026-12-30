@@ -2,8 +2,8 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.3.0';
-  var LS = { conf: 'dt_conf', state: 'dt_state', outbox: 'dt_outbox', prefs: 'dt_prefs', meta: 'dt_meta' };
+  var APP_VERSION = '1.4.0';
+  var LS = { conf: 'dt_conf', state: 'dt_state', outbox: 'dt_outbox', prefs: 'dt_prefs', meta: 'dt_meta', prayers: 'dt_prayers' };
   var DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   var GROUP_COLORS = ['religious', 'routine', 'wellness', 'family', 'growth', 'other'];
@@ -104,9 +104,9 @@
     return list.slice().sort(function (a, b) { return (a.order - b.order) || (minutes(a.time) - minutes(b.time)) || a.name.localeCompare(b.name); });
   }
   /* ---------------- prayer times ----------------
-     Published timetable for Manama (al-habib.info, Umm al-Qura criterion), one row every ~5 days:
-     'MM-DD Fajr Dhuhr Asr Maghrib Isha'. Days in between are read off between the two nearest rows.
-     The dates repeat every year. To change timetable, replace the rows. */
+     Live times come from the Aladhan API a month at a time (see loadPrayerMonth) and are kept on the phone.
+     PRAYER_TABLE is only the stand-in for dates not downloaded yet; those times are shown with "~".
+     Its rows: 'MM-DD Fajr Dhuhr Asr Maghrib Isha' (al-habib.info, Umm al-Qura), one every ~5 days. */
   var PRAYERS = ['fajr', 'dhuhr', 'asr', 'maghrib', 'isha'];
   var PRAYER_TABLE = [
     '01-01 05:00 11:44 14:39 16:58 18:28', '01-06 05:01 11:47 14:42 17:02 18:32', '01-11 05:02 11:49 14:45 17:05 18:35',
@@ -144,15 +144,57 @@
     if (month === 2 && day === 29) return 59.5;
     return Math.round((Date.UTC(2027, month - 1, day) - Date.UTC(2027, 0, 1)) / 864e5) + 1;
   }
-  var prayerCache = {};
   function prayerTimes(dateStr) {
-    if (prayerCache[dateStr]) return prayerCache[dateStr];
+    var mon = prayerStore[dateStr.slice(0, 7)], live = mon && mon.days[+dateStr.slice(8, 10) - 1], out = { live: !!live };
+    if (live) { PRAYERS.forEach(function (p, k) { out[p] = live[k]; }); return out; }
     var n = yearDay(+dateStr.slice(5, 7), +dateStr.slice(8, 10)), i = 0, T = PRAYER_TABLE;
     while (i < T.length - 1 && T[i + 1].day <= n) i++;
-    var a = T[i], b = T[i + 1] || a, f = b === a ? 0 : (n - a.day) / (b.day - a.day), out = {};
+    var a = T[i], b = T[i + 1] || a, f = b === a ? 0 : (n - a.day) / (b.day - a.day);
     PRAYERS.forEach(function (p, k) { var m = Math.round(a.t[k] + (b.t[k] - a.t[k]) * f); out[p] = Math.floor(m / 60) + ':' + pad(m % 60); });
-    return (prayerCache[dateStr] = out);
+    return out;
   }
+
+  // Method 1 (Fajr and Isha at 18 degrees) with Fajr -1, Dhuhr +1, Isha -1 minute: matched to the official
+  // Islamiyat Bahrain times on 30 Dec 2026. tune order: Imsak,Fajr,Sunrise,Dhuhr,Asr,Maghrib,Sunset,Isha,Midnight.
+  var PRAYER_API = 'https://api.aladhan.com/v1/calendar/';
+  var PRAYER_QUERY = '?latitude=26.2235&longitude=50.5876&method=1&school=0&timezonestring=Asia/Bahrain&tune=0,-1,0,1,0,0,0,-1,0';
+  var prayerStore = lsGet(LS.prayers, {}); // { 'YYYY-MM': { on: 'YYYY-MM-DD', days: [[5 times], ...] } }
+  var prayerTry = {}, prayerFailed = false;
+  function parsePrayerMonth(ym, json) {
+    var y = +ym.slice(0, 4), m = +ym.slice(5, 7), days = [];
+    ((json && json.data) || []).forEach(function (d) {
+      var g = d.date.gregorian.date.split('-'); if (+g[1] !== m || +g[2] !== y) return;
+      var t = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'].map(function (k) { var x = /^(\d{1,2}):(\d{2})/.exec(d.timings[k]); return x ? +x[1] + ':' + x[2] : ''; });
+      if (t.every(function (x, k) { return x && (!k || minutes(x) > minutes(t[k - 1])); })) days[+g[0] - 1] = t;
+    });
+    var n = new Date(y, m, 0).getDate();
+    for (var i = 0; i < n; i++) if (!days[i]) throw new Error('Incomplete prayer times');
+    return days;
+  }
+  function loadPrayerMonth(ym) {
+    var have = prayerStore[ym], today = todayIso();
+    if (have && have.on === today) return;                                // already refreshed today
+    if (have && ym < today.slice(0, 7)) return;                           // a past month doesn't change
+    if (navigator.onLine === false || Date.now() - (prayerTry[ym] || 0) < 60000) return;
+    prayerTry[ym] = Date.now();
+    var ctrl = window.AbortController ? new AbortController() : null, timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, 20000);
+    fetch(PRAYER_API + ym.slice(0, 4) + '/' + (+ym.slice(5, 7)) + PRAYER_QUERY, { signal: ctrl ? ctrl.signal : undefined })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (json) {
+        clearTimeout(timer);
+        prayerStore[ym] = { on: today, days: parsePrayerMonth(ym, json) };
+        var keep = Object.keys(prayerStore).sort(function (a, b) { return prayerStore[a].on < prayerStore[b].on ? 1 : -1; }).slice(0, 24), next = {};
+        keep.forEach(function (k) { next[k] = prayerStore[k]; }); prayerStore = next;
+        lsSet(LS.prayers, prayerStore); prayerFailed = false; render();
+      })
+      .catch(function () { clearTimeout(timer); prayerFailed = true; renderSettings(); });
+  }
+  // This month and next month, refreshed once a day, so the coming weeks also work offline.
+  function refreshPrayers() {
+    var t = todayIso(), n = parseIso(t.slice(0, 8) + '01'); n.setMonth(n.getMonth() + 1);
+    loadPrayerMonth(t.slice(0, 7)); loadPrayerMonth(iso(n).slice(0, 7));
+  }
+  function timeLabel(a, dateStr) { return (isAuto(a) && !prayerTimes(dateStr).live ? '~' : '') + time12(timeOn(a, dateStr)); }
   function prayerKey(a) {
     if (a.type !== 'prayer') return '';
     var names = [String(a.id).toLowerCase(), String(a.name).toLowerCase().trim()];
@@ -283,6 +325,7 @@
 
   /* ---------------- render: today ---------------- */
   function renderToday() {
+    loadPrayerMonth(current.date.slice(0, 7));
     var st = view(), date = current.date, isToday = date === todayIso();
     var s = dayStats(st, date);
     $('#ring-fg').style.strokeDasharray = (s.pct * 100).toFixed(1) + ' 100';
@@ -305,7 +348,7 @@
       var li = el('li', 'task ' + (checkable ? 'checkable ' : 'info ') + (a.type === 'prayer' ? 'prayer ' : '') + (done ? 'done ' : '') + (a.id === nowId ? 'now' : ''));
       li.style.setProperty('--gc', groupVar(a.group));
       li.dataset.id = a.id;
-      li.appendChild(el('div', 't-time', time12(timeOn(a, date))));
+      li.appendChild(el('div', 't-time', timeLabel(a, date)));
       var body = el('div', 't-body');
       body.appendChild(el('div', 't-name', a.name));
       if (a.details) body.appendChild(el('div', 't-details', a.details));
@@ -446,7 +489,7 @@
       var li = el('li'), main = el('button', 'm-main');
       main.dataset.edit = a.id;
       main.appendChild(el('div', 'm-name', a.name));
-      main.appendChild(el('div', 'm-meta', time12(timeOn(a, today)) + (auto ? ' (auto)' : '') + ' · ' + a.type + ' · ' + a.group + ' · ' + daysLabel(a.days)));
+      main.appendChild(el('div', 'm-meta', timeLabel(a, today) + (auto ? ' (auto)' : '') + ' · ' + a.type + ' · ' + a.group + ' · ' + daysLabel(a.days)));
       li.appendChild(main);
       if (auto) { ul.appendChild(li); return; } // placed by time, so nothing to move
       var up = el('button', 'm-move', '↑'), dn = el('button', 'm-move', '↓');
@@ -476,6 +519,9 @@
     info.push(outbox.length ? outbox.length + ' change(s) waiting to be saved to the sheet.' : 'All changes are saved to the sheet.');
     if (meta.lastError) info.push('Last problem: ' + meta.lastError);
     $('#sync-info').textContent = info.join(' ');
+    var pm = prayerStore[todayIso().slice(0, 7)];
+    $('#prayer-info').textContent = pm ? 'Prayer times last updated ' + prettyDate(pm.on) + (prayerFailed ? '. The latest update failed and will be retried.' : '.')
+      : 'Prayer times not downloaded yet. Times marked ~ are approximate.';
     $('#link-isha').checked = prefs.linkIsha !== false;
   }
   function renderWeekend() {
@@ -660,18 +706,18 @@
       });
     };
 
-    window.addEventListener('online', function () { scheduleSync(0); });
+    window.addEventListener('online', function () { prayerTry = {}; refreshPrayers(); render(); scheduleSync(0); });
     window.addEventListener('offline', function () { setStatus('offline'); });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') {
         if (current.view === 'today' && current.date < todayIso() && current.wasToday) current.date = todayIso();
-        render(); scheduleSync(0);
+        refreshPrayers(); render(); scheduleSync(0);
       } else {
         current.wasToday = current.date === todayIso();
       }
     });
     // keep the "now" highlight fresh
-    setInterval(function () { if (current.view === 'today' && document.visibilityState === 'visible') renderToday(); }, 60000);
+    setInterval(function () { if (current.view === 'today' && document.visibilityState === 'visible') { refreshPrayers(); renderToday(); } }, 60000);
   }
   function stripAct(a) { return { id: a.id, name: a.name, time: a.time, type: a.type, details: a.details, group: a.group, days: a.days, order: a.order }; }
 
@@ -680,7 +726,7 @@
 
   function boot() {
     outbox.forEach(function (o) { delete o.inFlight; });
-    bind(); renderWeekend();
+    bind(); renderWeekend(); refreshPrayers();
     $('#set-url').value = conf.url || ''; $('#set-token').value = conf.token || '';
     if (!conf.url || !conf.token) {
       hideSplash(); go('settings');

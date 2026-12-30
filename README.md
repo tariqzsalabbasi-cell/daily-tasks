@@ -60,7 +60,7 @@ Every change pushed to `main` goes live automatically.
 ## How it works
 
 - **Today:** your schedule in time order. Tap a task or prayer to tick or untick it. "Info" items (Wake up, Work starts…) have no tick. The current time slot is outlined. Use ‹ › to change day, or tap the date to pick one. Past days can be edited.
-- **Prayer times:** the five prayers show the real time for the date and move to their place in the list. Times come from a published Manama timetable built into `app.js` (`PRAYER_TABLE`, Umm al-Qura criterion), so they work offline and repeat every year. The prayer times in the sheet are not used. Quran and Witr follow Isha unless you unlink them in Settings (saved per phone).
+- **Prayer times:** the five prayers show the time for the date and move to their place in the list. The app downloads this month and next month from the Aladhan API once a day (method and minute adjustments matched to the official Islamiyat Bahrain times on 30 Dec 2026) and keeps them on the phone for offline use. Dates not downloaded yet use a built-in approximate table and show "~". The prayer times in the sheet are not used. Quran and Witr follow Isha unless you unlink them in Settings (saved per phone).
 - **Skip work:** for annual leave and public holidays. Hides Work starts and Work ends for that day; stored in a `SkipWork` column of `App_Pauses` (added automatically the first time).
 - **Pause day:** marks the day in `App_Pauses`. Paused days don't count toward stats or streaks.
 - **History:** current and best streak (a day counts when every tick-off item is done), 7- and 30-day averages, a 12-week calendar (tap a day to open it), and each activity's completion over the last 30 days.
