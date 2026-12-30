@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var APP_VERSION = '1.4.1';
+  var APP_VERSION = '1.4.2';
   var LS = { conf: 'dt_conf', state: 'dt_state', outbox: 'dt_outbox', prefs: 'dt_prefs', meta: 'dt_meta', prayers: 'dt_prayers' };
   var DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -740,7 +740,18 @@
   }
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+    // New versions: check when the app is opened or shown again, then reload once,
+    // but never while a form is open or Settings is being filled in.
+    var sw = navigator.serviceWorker, had = !!sw.controller, newer = false;
+    var reloadIfNew = function () { if (newer && !document.querySelector('dialog[open]') && current.view !== 'settings') { newer = false; location.reload(); } };
+    sw.addEventListener('controllerchange', function () { if (had) { newer = true; reloadIfNew(); } had = true; });
+    document.querySelectorAll('dialog').forEach(function (d) { d.addEventListener('close', function () { setTimeout(reloadIfNew, 500); }); });
+    document.querySelector('.tabbar').addEventListener('click', function () { setTimeout(reloadIfNew, 0); });
+    window.addEventListener('load', function () {
+      sw.register('sw.js', { updateViaCache: 'none' }).then(function (r) {
+        document.addEventListener('visibilitychange', function () { if (!document.hidden) r.update().catch(function () {}); });
+      }).catch(function () {});
+    });
   }
   window.__dt = { view: view, outboxLen: function () { return outbox.length; }, sync: sync }; // for diagnostics/tests
   boot();

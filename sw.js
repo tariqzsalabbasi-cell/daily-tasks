@@ -1,36 +1,27 @@
-/* Daily Tasks service worker: keeps the app shell available offline.
-   Data calls to Google (script.google.com) are never cached here — the app keeps its own copy. */
-const CACHE = 'daily-tasks-v1.4.1';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
+/* Daily Tasks service worker: newest version when online, saved copy when offline or slow.
+   GitHub Pages lets phones reuse files for 10 minutes, so every download here asks for a fresh one.
+   Your other apps share this web address, so only this app's own saved files are touched.
+   Calls to Google (script.google.com) always go straight to the network. */
+const PREFIX = 'daily-tasks-';
+const CACHE = PREFIX + 'v1.4.2';
+const SHELL = ['./', 'styles.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-192.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
-
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
-
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-    .then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
-
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  const url = new URL(req.url);
-  if (req.method !== 'GET' || url.origin !== self.location.origin) return; // let API calls go straight to the network
-
-  // Pages: network first (so updates arrive), cached copy when offline.
-  if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then((res) => {
-      const copy = res.clone(); caches.open(CACHE).then((c) => c.put('index.html', copy)); return res;
-    }).catch(() => caches.match('index.html')));
-    return;
-  }
-  // Static files: cached copy immediately, refreshed in the background.
-  e.respondWith(caches.match(req, { ignoreSearch: true }).then((cached) => {
-    const net = fetch(req).then((res) => {
-      if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
-      return res;
-    }).catch(() => cached);
-    return cached || net;
-  }));
+  if (req.method !== 'GET' || !req.url.startsWith(self.registration.scope)) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE), key = req.mode === 'navigate' ? './' : req;
+    const saved = await cache.match(key);
+    const fresh = fetch(req.url, { cache: 'no-cache' }).then(async (r) => { if (r.ok) await cache.put(key, r.clone()); return r; });
+    if (!saved) return fresh;
+    e.waitUntil(fresh.catch(() => {}));
+    const slow = new Promise((ok) => setTimeout(() => ok(saved), 2500));
+    return Promise.race([fresh.then((r) => (r.ok ? r : saved), () => saved), slow]);
+  })());
 });

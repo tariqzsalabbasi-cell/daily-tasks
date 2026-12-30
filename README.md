@@ -86,7 +86,7 @@ Every change pushed to `main` goes live automatically.
 ---
 
 ## Updating the app later
-- **App:** edit the files and raise `CACHE` in `sw.js` (for example `v1.1.1`), then push to `main`. Phones pick up the update the next time the app is opened.
+- **App:** edit the files and raise the version in `sw.js` (`CACHE`) and `app.js` (`APP_VERSION`), then push to `main`. The app loads the newest files each time it is opened, and checks again when you come back to it.
 - **Data API:** after editing `Code.gs`, use **Deploy → Manage deployments → ✎ → Version: New version → Deploy**. This keeps the same URL.
 - **New token:** in the Apps Script project, go to **Project Settings → Script properties** and delete `API_TOKEN`. Run `setup()` again, then paste the new token into the app's Settings.
 
